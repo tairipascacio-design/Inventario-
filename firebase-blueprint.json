@@ -1,0 +1,356 @@
+{
+  "entities": {
+    "Usuario": {
+      "title": "Usuario",
+      "description": "Perfil de cuenta y estado de licencia vitalicia del cliente.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "isProInventory": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "isProInventory",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LicenciaPendiente": {
+      "title": "LicenciaPendiente",
+      "description": "Licencia vitalicia prepagada pendiente de reclamar al primer inicio de sesión por correo.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "isProInventory": {
+          "type": "boolean"
+        },
+        "stripeSessionId": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "email",
+        "isProInventory",
+        "createdAt"
+      ]
+    },
+    "NegocioConfig": {
+      "title": "NegocioConfig",
+      "description": "Configuración general del negocio y categorías del usuario.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nombreNegocio": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "categorias": {
+          "type": "array",
+          "description": "Lista acotada de categorías de insumos (máximo 40)."
+        },
+        "onboardingCompletado": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "nombreNegocio",
+        "categorias",
+        "onboardingCompletado",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Compra": {
+      "title": "Compra",
+      "description": "Registro de compra de insumo con comprobante fotográfico comprimido.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "detail": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "supplier": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "total": {
+          "type": "number"
+        },
+        "ticketUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200000
+        },
+        "ticketPath": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "date",
+        "category",
+        "detail",
+        "supplier",
+        "total",
+        "ticketUrl",
+        "createdAt"
+      ]
+    },
+    "Venta": {
+      "title": "Venta",
+      "description": "Registro diario de ingresos por canal de venta.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "channel": {
+          "type": "string",
+          "maxLength": 40,
+          "enum": [
+            "Restaurante",
+            "Para Llevar",
+            "Plataformas (Rappi/Didi)",
+            "Eventos"
+          ]
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "amount": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "date",
+        "channel",
+        "notes",
+        "amount",
+        "createdAt"
+      ]
+    },
+    "Merma": {
+      "title": "Merma",
+      "description": "Registro de desperdicio o pérdida de insumos.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "value": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "date",
+        "category",
+        "description",
+        "value",
+        "createdAt"
+      ]
+    },
+    "InventarioItem": {
+      "title": "InventarioItem",
+      "description": "Insumo valorizado en el inventario del negocio.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "quantity": {
+          "type": "number"
+        },
+        "unit": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "unitCost": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "category",
+        "quantity",
+        "unit",
+        "unitCost",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Admin": {
+      "title": "Admin",
+      "description": "Documento de administrador de plataforma para gestionar licencias pendientes.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["admin"],
+          "maxLength": 16
+        }
+      },
+      "required": ["role"]
+    }
+  },
+  "firestore": {
+    "/usuarios/{uid}": {
+      "schema": { "$ref": "#/entities/Usuario" },
+      "description": "Documento raíz de cada cliente multi-usuario con bandera isProInventory."
+    },
+    "/licencias_pendientes/{email}": {
+      "schema": { "$ref": "#/entities/LicenciaPendiente" },
+      "description": "Licencias vitalicias asignadas por correo antes del primer inicio de sesión."
+    },
+    "/usuarios/{uid}/config/{configId}": {
+      "schema": { "$ref": "#/entities/NegocioConfig" },
+      "description": "Configuración de negocio y categorías personalizadas aisladas por usuario."
+    },
+    "/usuarios/{uid}/compras/{compraId}": {
+      "schema": { "$ref": "#/entities/Compra" },
+      "description": "Historial de compras con ticket comprimido aislado por usuario."
+    },
+    "/usuarios/{uid}/ventas/{ventaId}": {
+      "schema": { "$ref": "#/entities/Venta" },
+      "description": "Historial de ventas diarias aislado por usuario."
+    },
+    "/usuarios/{uid}/mermas/{mermaId}": {
+      "schema": { "$ref": "#/entities/Merma" },
+      "description": "Registro de mermas y desperdicios aislado por usuario."
+    },
+    "/usuarios/{uid}/inventario/{itemId}": {
+      "schema": { "$ref": "#/entities/InventarioItem" },
+      "description": "Inventario valorizado por categoría aislado por usuario."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/Admin" },
+      "description": "Administradores autorizados de la plataforma (solo lectura vía reglas)."
+    }
+  }
+}

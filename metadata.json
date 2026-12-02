@@ -1,0 +1,10 @@
+{
+  "name": "Remix El Rincón Chiapaneco - Sistema Inteligente",
+  "description": "Sistema inteligente de gestión para El Rincón Chiapaneco con escáner de tickets por cámara, control de compras, ventas, mermas e inventario.",
+  "requestFramePermissions": [
+    "camera"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

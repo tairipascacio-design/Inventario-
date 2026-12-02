@@ -1,0 +1,366 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailId(email) {
+      return email is string && email.size() >= 3 && email.size() <= 254 && email.matches('^[^/\\s]+@[^/\\s]+\\.[^/\\s]+$');
+    }
+
+    function isValidDateStr(d) {
+      return d is string && d.size() == 10 && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    // Master Gate: Verifica que usuarios/{uid} exista y tenga isProInventory == true
+    function hasActiveProLicense(uid) {
+      return exists(/databases/$(database)/documents/usuarios/$(uid))
+        && get(/databases/$(database)/documents/usuarios/$(uid)).data.isProInventory == true;
+    }
+
+    // Verifica que exista licencia pendiente para el correo verificado y se elimine atómicamente en el mismo batch
+    function isClaimingExactPendingLicense() {
+      let email = request.auth.token.email;
+      return email is string
+        && exists(/databases/$(database)/documents/licencias_pendientes/$(email))
+        && !existsAfter(/databases/$(database)/documents/licencias_pendientes/$(email));
+    }
+
+    function isClaimingLowerPendingLicense() {
+      let emailLower = request.auth.token.email.lower();
+      return request.auth.token.email is string
+        && exists(/databases/$(database)/documents/licencias_pendientes/$(emailLower))
+        && !existsAfter(/databases/$(database)/documents/licencias_pendientes/$(emailLower));
+    }
+
+    function isValidAtomicLicenseClaim() {
+      return isClaimingExactPendingLicense() || isClaimingLowerPendingLicense();
+    }
+
+    // --- Validation Blueprints (Anti-Update-Gap) ---
+    function isValidUsuario(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'isProInventory', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'isProInventory', 'createdAt', 'updatedAt'])
+        && data.uid == uid
+        && data.uid == request.auth.uid
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.isProInventory is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLicenciaPendiente(data, emailId) {
+      return data.keys().hasAll(['email', 'isProInventory', 'createdAt'])
+        && data.keys().hasOnly(['email', 'isProInventory', 'stripeSessionId', 'createdAt'])
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && (data.email == emailId || data.email.lower() == emailId)
+        && data.isProInventory is bool
+        && (!('stripeSessionId' in data) || (data.stripeSessionId is string && data.stripeSessionId.size() <= 256))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidNegocioConfig(data, uid) {
+      return data.keys().hasAll(['ownerId', 'nombreNegocio', 'categorias', 'onboardingCompletado', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'nombreNegocio', 'categorias', 'onboardingCompletado', 'createdAt', 'updatedAt'])
+        && data.ownerId == uid
+        && data.ownerId == request.auth.uid
+        && data.nombreNegocio is string && data.nombreNegocio.size() >= 1 && data.nombreNegocio.size() <= 100
+        && data.categorias is list && data.categorias.size() >= 1 && data.categorias.size() <= 40
+        && data.categorias[0] is string && data.categorias[0].size() >= 1 && data.categorias[0].size() <= 60
+        && data.onboardingCompletado is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCompra(data, uid) {
+      return data.keys().hasAll(['ownerId', 'date', 'category', 'detail', 'supplier', 'total', 'ticketUrl', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'date', 'category', 'detail', 'supplier', 'total', 'ticketUrl', 'ticketPath', 'createdAt'])
+        && data.ownerId == uid
+        && data.ownerId == request.auth.uid
+        && isValidDateStr(data.date)
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 60
+        && data.detail is string && data.detail.size() >= 1 && data.detail.size() <= 400
+        && data.supplier is string && data.supplier.size() >= 1 && data.supplier.size() <= 120
+        && data.total is number && data.total >= 0 && data.total <= 100000000
+        && data.ticketUrl is string && data.ticketUrl.size() >= 1 && data.ticketUrl.size() <= 200000
+        && data.ticketUrl.matches('^(https://|data:image/jpeg;base64,).+$')
+        && (!('ticketPath' in data) || (data.ticketPath is string && data.ticketPath.size() <= 300))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidVenta(data, uid) {
+      return data.keys().hasAll(['ownerId', 'date', 'channel', 'notes', 'amount', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'date', 'channel', 'notes', 'amount', 'createdAt'])
+        && data.ownerId == uid
+        && data.ownerId == request.auth.uid
+        && isValidDateStr(data.date)
+        && data.channel is string && data.channel.size() >= 1 && data.channel.size() <= 40
+        && data.channel in ['Restaurante', 'Para Llevar', 'Plataformas (Rappi/Didi)', 'Eventos']
+        && data.notes is string && data.notes.size() <= 300
+        && data.amount is number && data.amount >= 0 && data.amount <= 100000000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMerma(data, uid) {
+      return data.keys().hasAll(['ownerId', 'date', 'category', 'description', 'value', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'date', 'category', 'description', 'value', 'createdAt'])
+        && data.ownerId == uid
+        && data.ownerId == request.auth.uid
+        && isValidDateStr(data.date)
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 60
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 300
+        && data.value is number && data.value >= 0 && data.value <= 100000000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidInventarioItem(data, uid) {
+      return data.keys().hasAll(['ownerId', 'name', 'category', 'quantity', 'unit', 'unitCost', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'category', 'quantity', 'unit', 'unitCost', 'createdAt', 'updatedAt'])
+        && data.ownerId == uid
+        && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 60
+        && data.quantity is number && data.quantity >= 0 && data.quantity <= 10000000
+        && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 24
+        && data.unitCost is number && data.unitCost >= 0 && data.unitCost <= 100000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection: /admins/{adminUid} ---
+    match /admins/{adminUid} {
+      allow get: if isVerified() && isOwner(adminUid) && isValidId(adminUid);
+      allow list, create, update, delete: if false;
+    }
+
+    // --- Collection: /licencias_pendientes/{email} ---
+    match /licencias_pendientes/{email} {
+      allow get: if isVerified()
+        && isValidEmailId(email)
+        && (request.auth.token.email == email || request.auth.token.email.lower() == email || isAdmin());
+      allow list: if false;
+      allow create: if isAdmin()
+        && isValidEmailId(email)
+        && isValidLicenciaPendiente(incoming(), email)
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin()
+        && isValidEmailId(email)
+        && isValidLicenciaPendiente(incoming(), email)
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidEmailId(email) && (
+        isAdmin() || (
+          isVerified()
+          && (request.auth.token.email == email || request.auth.token.email.lower() == email)
+          && getAfter(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.isProInventory == true
+        )
+      );
+    }
+
+    // --- Collection: /usuarios/{uid} ---
+    match /usuarios/{uid} {
+      allow get: if isVerified() && isOwner(uid) && isValidId(uid);
+      allow list: if false;
+
+      allow create: if isVerified()
+        && isOwner(uid)
+        && isValidId(uid)
+        && isValidUsuario(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          incoming().isProInventory == false
+          || (incoming().isProInventory == true && isValidAtomicLicenseClaim())
+        );
+
+      allow update: if isVerified()
+        && isOwner(uid)
+        && isValidId(uid)
+        && isValidUsuario(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Actualizar nombre visible sin modificar estado de licencia
+          (incoming().isProInventory == existing().isProInventory
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']))
+          ||
+          // Action 2: Reclamar licencia vitalicia pendiente de forma atómica
+          (existing().isProInventory == false
+            && incoming().isProInventory == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['isProInventory', 'displayName', 'updatedAt'])
+            && isValidAtomicLicenseClaim())
+        );
+
+      allow delete: if false;
+
+      // --- Subcollection: /usuarios/{uid}/config/{configId} ---
+      match /config/{configId} {
+        allow get: if isVerified() && isOwner(uid) && isValidId(uid) && isValidId(configId) && hasActiveProLicense(uid);
+        allow list: if isVerified() && isOwner(uid) && resource.data.ownerId == request.auth.uid && hasActiveProLicense(uid);
+
+        allow create: if isVerified()
+          && isOwner(uid)
+          && isValidId(uid)
+          && configId == 'general'
+          && isValidNegocioConfig(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasActiveProLicense(uid);
+
+        allow update: if isVerified()
+          && isOwner(uid)
+          && isValidId(uid)
+          && configId == 'general'
+          && isValidNegocioConfig(incoming(), uid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['nombreNegocio', 'categorias', 'onboardingCompletado', 'updatedAt'])
+          && hasActiveProLicense(uid);
+
+        allow delete: if false;
+      }
+
+      // --- Subcollection: /usuarios/{uid}/compras/{compraId} ---
+      match /compras/{compraId} {
+        allow get: if isVerified() && isOwner(uid) && isValidId(uid) && isValidId(compraId) && hasActiveProLicense(uid);
+        allow list: if isVerified() && isOwner(uid) && resource.data.ownerId == request.auth.uid && hasActiveProLicense(uid);
+
+        allow create: if isVerified()
+          && isOwner(uid)
+          && isValidId(uid)
+          && isValidId(compraId)
+          && isValidCompra(incoming(), uid)
+          && incoming().createdAt == request.time
+          && hasActiveProLicense(uid);
+
+        allow update: if isVerified()
+          && isOwner(uid)
+          && isValidId(uid)
+          && isValidId(compraId)
+          && isValidCompra(incoming(), uid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['date', 'category', 'detail', 'supplier', 'total', 'ticketUrl', 'ticketPath'])
+          && hasActiveProLicense(uid);
+
+        allow delete: if isVerified() && isOwner(uid) && isValidId(uid) && isValidId(compraId) && hasActiveProLicense(uid);
+      }
+
+      // --- Subcollection: /usuarios/{uid}/ventas/{ventaId} ---
+      match /ventas/{ventaId} {
+        allow get: if isVerified() && isOwner(uid) && isValidId(uid) && isValidId(ventaId) && hasActiveProLicense(uid);
+        allow list: if isVerified() && isOwner(uid) && resource.data.ownerId == request.auth.uid && hasActiveProLicense(uid);
+
+        allow create: if isVerified()
+          && isOwner(uid)
+          && isValidId(uid)
+          && isValidId(ventaId)
+          && isValidVenta(incoming(), uid)
+          && incoming().createdAt == request.time
+          && hasActiveProLicense(uid);
+
+        allow update: if isVerified()
+          && isOwner(uid)
+          && isValidId(uid)
+          && isValidId(ventaId)
+          && isValidVenta(incoming(), uid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['date', 'channel', 'notes', 'amount'])
+          && hasActiveProLicense(uid);
+
+        allow delete: if isVerified() && isOwner(uid) && isValidId(uid) && isValidId(ventaId) && hasActiveProLicense(uid);
+      }
+
+      // --- Subcollection: /usuarios/{uid}/mermas/{mermaId} ---
+      match /mermas/{mermaId} {
+        allow get: if isVerified() && isOwner(uid) && isValidId(uid) && isValidId(mermaId) && hasActiveProLicense(uid);
+        allow list: if isVerified() && isOwner(uid) && resource.data.ownerId == request.auth.uid && hasActiveProLicense(uid);
+
+        allow create: if isVerified()
+          && isOwner(uid)
+          && isValidId(uid)
+          && isValidId(mermaId)
+          && isValidMerma(incoming(), uid)
+          && incoming().createdAt == request.time
+          && hasActiveProLicense(uid);
+
+        allow update: if isVerified()
+          && isOwner(uid)
+          && isValidId(uid)
+          && isValidId(mermaId)
+          && isValidMerma(incoming(), uid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['date', 'category', 'description', 'value'])
+          && hasActiveProLicense(uid);
+
+        allow delete: if isVerified() && isOwner(uid) && isValidId(uid) && isValidId(mermaId) && hasActiveProLicense(uid);
+      }
+
+      // --- Subcollection: /usuarios/{uid}/inventario/{itemId} ---
+      match /inventario/{itemId} {
+        allow get: if isVerified() && isOwner(uid) && isValidId(uid) && isValidId(itemId) && hasActiveProLicense(uid);
+        allow list: if isVerified() && isOwner(uid) && resource.data.ownerId == request.auth.uid && hasActiveProLicense(uid);
+
+        allow create: if isVerified()
+          && isOwner(uid)
+          && isValidId(uid)
+          && isValidId(itemId)
+          && isValidInventarioItem(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasActiveProLicense(uid);
+
+        allow update: if isVerified()
+          && isOwner(uid)
+          && isValidId(uid)
+          && isValidId(itemId)
+          && isValidInventarioItem(incoming(), uid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'quantity', 'unit', 'unitCost', 'updatedAt'])
+          && hasActiveProLicense(uid);
+
+        allow delete: if isVerified() && isOwner(uid) && isValidId(uid) && isValidId(itemId) && hasActiveProLicense(uid);
+      }
+    }
+  }
+}
